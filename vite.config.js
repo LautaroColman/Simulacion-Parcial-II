@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 
+const isGitHubPages = process.env.GITHUB_PAGES === 'true';
+
 export default defineConfig({
-  // GitHub Pages publica este repositorio como sitio de proyecto.
-  base: '/Simulacion-Parcial-II/'
+  base: isGitHubPages ? '/Simulacion-Parcial-II/' : '/'
 });

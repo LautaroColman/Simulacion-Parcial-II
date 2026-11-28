@@ -24,16 +24,13 @@ export class liquid extends Phaser.Scene {
   }
 
   preload() {
-    this.load.image('aguja', 'assets/aguja.png');
-    this.load.image('rampa', 'assets/rampa.png');
+    this.load.image('aguja', `${import.meta.env.BASE_URL}assets/aguja.png`);
+    this.load.image('rampa', `${import.meta.env.BASE_URL}assets/rampa.png`);
 
-   for (let i = 1; i <= 5; i++) {
-  this.load.image(`orgi${i}`, `assets/orgi${i}.png`);
-}
-
-for (let i = 1; i <= 5; i++) {
-      this.load.image(`orgi${i}`, `assets/orgi${i}.png`);
-      this.load.image(`lab${i}`, `assets/lab${i}.png`);
+    for (let i = 1; i <= 5; i++) {
+      this.load.image(`orgi${i}`, `${import.meta.env.BASE_URL}assets/orgi${i}.png`);
+      const labExtension = i >= 4 ? 'jpg' : 'png';
+      this.load.image(`lab${i}`, `${import.meta.env.BASE_URL}assets/lab${i}.${labExtension}`);
     }
   }
 

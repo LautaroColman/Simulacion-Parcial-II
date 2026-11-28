@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import './style.css'; // Asegúrate de que coincida con el nombre de tu archivo CSS
-import { liquid } from './scenes/liquid';
-import { sperm } from './scenes/sperm';
+import { liquid } from './scenes/liquid.js';
+import { sperm } from './scenes/sperm.js';
 
 class MainController extends Phaser.Scene {
   constructor() {
@@ -19,15 +19,15 @@ class MainController extends Phaser.Scene {
   }
 
   preload() {
-    this.load.image('win', 'assets/win.png');
-    this.load.image('lose', 'assets/lose.png');
-    this.load.image('awin', 'assets/awin.png');
-    this.load.image('menu_center', 'assets/menu.png');
+    this.load.image('win', `${import.meta.env.BASE_URL}assets/win.png`);
+    this.load.image('lose', `${import.meta.env.BASE_URL}assets/lose.png`);
+    this.load.image('awin', `${import.meta.env.BASE_URL}assets/awin.png`);
+    this.load.image('menu_center', `${import.meta.env.BASE_URL}assets/menu.png`);
 
     for (let i = 1; i <= 5; i++) {
-      this.load.image(`win${i}`, `assets/win${i}.png`);
-      this.load.image(`lose${i}`, `assets/lose${i}.png`);
-      this.load.image(`awin${i}`, `assets/awin${i}.png`);
+      this.load.image(`win${i}`, `${import.meta.env.BASE_URL}assets/win${i}.png`);
+      this.load.image(`lose${i}`, `${import.meta.env.BASE_URL}assets/lose${i}.png`);
+      this.load.image(`awin${i}`, `${import.meta.env.BASE_URL}assets/awin${i}.png`);
     }
   }
 

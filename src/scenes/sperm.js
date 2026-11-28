@@ -21,8 +21,10 @@ export class sperm extends Phaser.Scene {
   }
 
   preload() {
+    this.load.image('fondo_automata', `${import.meta.env.BASE_URL}assets/fondo_automata.png`);
+
     for (let i = 1; i <= 5; i++) {
-      this.load.image(`org${i}`, `assets/org${i}.png`);
+      this.load.image(`org${i}`, `${import.meta.env.BASE_URL}assets/org${i}.png`);
     }
   }
 
