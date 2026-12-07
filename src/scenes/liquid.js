@@ -135,6 +135,9 @@ export class liquid extends Phaser.Scene {
 
     // Detectar cuándo se pulsa o suelta el mouse sobre alguna jarra
     this.input.on('pointerdown', (pointer) => {
+      if (this.currentLevel === 6 && this.tryToggleFaucetAt(pointer.x, pointer.y)) {
+        return;
+      }
       this.activeDraggedJar = this.findJarAtPoint(pointer.x, pointer.y);
     });
 
@@ -157,6 +160,25 @@ export class liquid extends Phaser.Scene {
 
     // Construir el nivel inicial
     this.buildLevel(this.currentLevel);
+    if (!this.textures.exists('orange_drop')) {
+      const oGraphics = this.add.graphics();
+      oGraphics.fillStyle(0xff7a00, 1);
+      oGraphics.fillCircle(4, 4, 4);
+      oGraphics.generateTexture('orange_drop', 8, 8);
+      oGraphics.destroy();
+    }
+
+    this.game.events.off('orange-drop-consumed');
+  this.game.events.on('orange-drop-consumed', ({ id }) => {
+  if (!Array.isArray(this.orangeDrops)) return;
+  const idx = this.orangeDrops.findIndex((d) => d.id === id);
+  if (idx !== -1) {
+    if (this.orangeDrops[idx].sprite && this.orangeDrops[idx].sprite.destroy) {
+      this.orangeDrops[idx].sprite.destroy();
+    }
+    this.orangeDrops.splice(idx, 1);
+  }
+});
   }
 
   updateOrganIconForLevel(levelNumber) {
@@ -271,6 +293,21 @@ export class liquid extends Phaser.Scene {
     }
     this.levelObjects = [];
     this.platforms = [];
+    if (this.faucets) {
+      for (const faucet of this.faucets) {
+        if (faucet.rect && faucet.rect.destroy) faucet.rect.destroy();
+        if (faucet.statusText && faucet.statusText.destroy) faucet.statusText.destroy();
+      }
+      this.faucets = [];
+    }
+
+    if (this.orangeDrops) {
+      for (const oDrop of this.orangeDrops) {
+        if (oDrop.sprite && oDrop.sprite.destroy) oDrop.sprite.destroy();
+      }
+      this.orangeDrops = [];
+    }
+    this.clearLevel6Walls();
   }
 
   applyLabBackground(levelNumber = 1) {
@@ -446,6 +483,10 @@ export class liquid extends Phaser.Scene {
 
   buildLevel(levelNumber) {
     this.clearLevelObjects();
+    const isLevel6 = levelNumber === 6;
+    if (this.emitterSprite) {
+      this.emitterSprite.setVisible(!isLevel6);
+    }
     this.applyLabBackground(levelNumber);
     this.configureEmitterForLevel(levelNumber);
 
@@ -461,8 +502,10 @@ export class liquid extends Phaser.Scene {
         this.levelText.setText('NIVEL 3: Aguja fija + Jarra + Agujero');
       } else if (levelNumber === 4) {
         this.levelText.setText('NIVEL 4: Tubo inclinado bloqueado');
-      } else {
+      } else if (levelNumber === 5) {
         this.levelText.setText('NIVEL 5: 4 pisos, escalera de cajas y jarra');
+      } else if (levelNumber === 6) {
+        this.levelText.setText('NIVEL 6: 6 canillas naranjas | [6] Nivel 6');
       }
     }
 
@@ -696,12 +739,22 @@ export class liquid extends Phaser.Scene {
       const jarUnderHoleX = hole3StartX + hole3Width / 2;
       this.createJarAboveFloor(jarUnderHoleX, floor4TopY, 76, 58, 11);
     }
+
+  else if (levelNumber === 6) {
+    if (this.emitterSprite) {
+      this.emitterSprite.setVisible(false);
+    }
+    this.createTapFaucets();
+    this.createLevel6Walls();
+  }
+    
     const levelTimeMap = {
       1: 25,
       2: 25,
       3: 35,
       4: 45,
-      5: 75
+      5: 75,
+      6: 30
     };
 
     this.game.events.emit('level-timer-config', {
@@ -712,7 +765,198 @@ export class liquid extends Phaser.Scene {
     this.updateOrganIconForLevel(levelNumber);
   }
 
+  emitFromOpenFaucets() {
+    if (!Array.isArray(this.faucets) || this.faucets.length === 0) return;
+    if (!Array.isArray(this.orangeDrops)) {
+      this.orangeDrops = [];
+    }
+
+    for (const faucet of this.faucets) {
+      if (!faucet || !faucet.isOpen || faucet.remainingLiquid <= 0) continue;
+
+      faucet.remainingLiquid -= 1;
+      if (faucet.statusText) {
+        faucet.statusText.setText(`${Math.max(0, faucet.remainingLiquid)}`);
+      }
+
+      const dropSprite = this.add.image(
+        faucet.x + faucet.dirX * 18,
+        faucet.y + faucet.dirY * 18,
+        'orange_drop'
+      ).setDepth(20);
+
+      const speed = 6.5;
+      this.orangeDrops.push({
+        id: `${faucet.id}-${this.time.now}-${Math.random()}`,
+        sprite: dropSprite,
+        vx: faucet.dirX * speed,
+        vy: faucet.dirY * speed
+      });
+
+      if (faucet.remainingLiquid <= 0) {
+        faucet.remainingLiquid = 0;
+        faucet.isOpen = false;
+        if (faucet.rect) {
+          faucet.rect.setFillStyle(0x3f1d1d);
+        }
+        if (faucet.statusText) {
+          faucet.statusText.setText('0');
+        }
+      }
+    }
+  }
+
+  createTapFaucets() {
+    
+    const width = this.scale.width / 2;
+    const height = this.scale.height;
+    const maxLiquid = 100;
+
+    this.faucets = this.faucets || [];
+
+    const specs = [
+      // 2 canillas arriba (verticales)
+      { id: 'top-1', x: width * 0.28, y: 155, dirX: 0, dirY: 1, angle: Math.PI / 2 },
+      { id: 'top-2', x: width * 0.72, y: 155, dirX: 0, dirY: 1, angle: Math.PI / 2 },
+      // 2 canillas a la izquierda (horizontales)
+      { id: 'left-1', x: 32, y: height * 0.38, dirX: 1, dirY: 0, angle: 0 },
+      { id: 'left-2', x: 32, y: height * 0.68, dirX: 1, dirY: 0, angle: 0 },
+      // 2 canillas a la derecha (horizontales)
+      { id: 'right-1', x: width - 32, y: height * 0.38, dirX: -1, dirY: 0, angle: 0 },
+      { id: 'right-2', x: width - 32, y: height * 0.68, dirX: -1, dirY: 0, angle: 0 }
+    ];
+
+    this.faucets = specs.map((s) => {
+      const rect = this.add.rectangle(s.x, s.y, 34, 24, 0x475569)
+        .setStrokeStyle(2, 0xfbbf24)
+        .setRotation(s.angle)
+        .setDepth(25);
+
+      const statusText = this.add.text(s.x, s.y + 18, `${maxLiquid}`, {
+        fontSize: '11px',
+        color: '#fde68a',
+        fontFamily: 'Courier New',
+        fontStyle: 'bold'
+      }).setOrigin(0.5).setDepth(26);
+
+      return {
+        ...s,
+        isOpen: false,
+        remainingLiquid: maxLiquid,
+        maxLiquid,
+        rect,
+        statusText
+      };
+    });
+  }
+
+  createLevel6Walls() {
+    this.clearLevel6Walls();
+
+    const width = this.scale.width / 2;
+    const height = this.scale.height;
+    const thickness = 10;
+
+    const topY = 155;
+    const leftX = 32;
+    const rightX = width - 32;
+    const lowerSideY = height * 0.68;
+
+    const topWidth = Math.max(20, (rightX - leftX) + thickness);
+    const sideHeight = Math.max(20, (lowerSideY + 22) - topY);
+    const sideCenterY = topY + sideHeight / 2;
+
+    const wallSpecs = [
+      // Muro horizontal superior conectado de punta a punta hasta las esquinas
+      {
+        x: (leftX + rightX) / 2,
+        y: topY,
+        w: topWidth,
+        h: thickness
+      },
+      // Muro vertical izquierdo subiendo hasta conectar arriba con el horizontal
+      {
+        x: leftX,
+        y: sideCenterY,
+        w: thickness,
+        h: sideHeight
+      },
+      // Muro vertical derecho subiendo hasta conectar arriba con el horizontal
+      {
+        x: rightX,
+        y: sideCenterY,
+        w: thickness,
+        h: sideHeight
+      }
+    ];
+
+    this.level6Walls = wallSpecs.map((spec) => {
+      // depth menor que las canillas (25) para quedar detrás de ellas
+      const rect = this.add.rectangle(spec.x, spec.y, spec.w, spec.h, 0x64748b, 0.85)
+        .setStrokeStyle(1, 0xcbd5e1)
+        .setDepth(12);
+
+      return {
+        rect,
+        bounds: new Phaser.Geom.Rectangle(
+          spec.x - spec.w / 2,
+          spec.y - spec.h / 2,
+          spec.w,
+          spec.h
+        )
+      };
+    });
+  }
+  clearLevel6Walls() {
+    if (!Array.isArray(this.level6Walls)) {
+      this.level6Walls = [];
+      return;
+    }
+    for (const wall of this.level6Walls) {
+      if (wall && wall.rect && wall.rect.destroy) {
+        wall.rect.destroy();
+      }
+    }
+    this.level6Walls = [];
+  }
+
+  tryToggleFaucetAt(x, y) {
+    if (!Array.isArray(this.faucets) || this.faucets.length === 0) return false;
+    for (const faucet of this.faucets) {
+      if (!faucet || !faucet.rect || !faucet.rect.scene) continue;
+      const bounds = faucet.rect.getBounds();
+      // Margen táctil cómodo alrededor de la canilla
+      bounds.x -= 8;
+      bounds.y -= 8;
+      bounds.width += 16;
+      bounds.height += 16;
+
+      if (Phaser.Geom.Rectangle.Contains(bounds, x, y)) {
+        this.toggleFaucet(faucet);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  toggleFaucet(faucet) {
+    if (!faucet || !faucet.rect) return;
+    if (faucet.remainingLiquid <= 0) {
+      faucet.isOpen = false;
+      faucet.rect.setFillStyle(0x3f1d1d);
+      return;
+    }
+
+    faucet.isOpen = !faucet.isOpen;
+    faucet.rect.setFillStyle(faucet.isOpen ? 0xf97316 : 0x475569);
+  }
+
   spawnMicroDropletFromNeedle() {
+    if (this.currentLevel === 6) {
+      this.emitFromOpenFaucets();
+      return;
+    }
+
     if (!this.emitterSprite) return;
 
     const spawnX = this.emitterSprite.x + Phaser.Math.Between(-2, 2);
@@ -780,5 +1024,57 @@ export class liquid extends Phaser.Scene {
         this.droplets.splice(i, 1);
       }
     }
+
+    if (this.currentLevel === 6 && Array.isArray(this.orangeDrops)) {
+      const paneWidth = this.scale.width / 2;
+      const paneHeight = this.scale.height;
+
+      for (let j = this.orangeDrops.length - 1; j >= 0; j--) {
+        const oDrop = this.orangeDrops[j];
+        if (!oDrop || !oDrop.sprite || !oDrop.sprite.scene) {
+          this.orangeDrops.splice(j, 1);
+          continue;
+        }
+
+        oDrop.sprite.x += oDrop.vx;
+        oDrop.sprite.y += oDrop.vy;
+
+        if (
+          oDrop.sprite.x < 0 ||
+          oDrop.sprite.x > paneWidth ||
+          oDrop.sprite.y < 0 ||
+          oDrop.sprite.y > paneHeight
+        ) {
+          this.game.events.emit('orange-drop-removed', { id: oDrop.id });
+          oDrop.sprite.destroy();
+          this.orangeDrops.splice(j, 1);
+          continue;
+        }
+
+        // <-- AQUÍ VA: justo después de mover y chequear bordes, antes de emitir posición
+        let hitWall = false;
+        if (Array.isArray(this.level6Walls)) {
+          for (const wall of this.level6Walls) {
+            if (wall && wall.bounds && Phaser.Geom.Rectangle.Contains(wall.bounds, oDrop.sprite.x, oDrop.sprite.y)) {
+              hitWall = true;
+              break;
+            }
+          }
+        }
+
+        if (hitWall) {
+          this.game.events.emit('orange-drop-removed', { id: oDrop.id });
+          oDrop.sprite.destroy();
+          this.orangeDrops.splice(j, 1);
+          continue;
+        }
+
+        this.game.events.emit('orange-drop-position', {
+          id: oDrop.id,
+          normX: oDrop.sprite.x / paneWidth,
+          normY: oDrop.sprite.y / paneHeight
+        });
+      }
+    }
+   }
   }
-}

@@ -14,6 +14,9 @@ export class sperm extends Phaser.Scene {
     this.countText = null;
     this.bgOrgan = null;
     this.currentLevel = 1;
+    this.level6SpawnEvent = null;
+    this.level6FaucetVisuals = [];
+    this.level6WallVisuals = [];
   }
 
   init(data) {
@@ -31,6 +34,8 @@ export class sperm extends Phaser.Scene {
   create() {
     const halfWidth = this.scale.width / 2;
     const height = this.scale.height;
+
+    this.incomingOrangeDrops = new Map();
 
     this.cameras.main.setViewport(halfWidth, 0, halfWidth, height);
 
@@ -80,7 +85,135 @@ export class sperm extends Phaser.Scene {
     this.game.events.on('sperm-level-sync', ({ level }) => {
       this.currentLevel = level;
       this.applyOrganBackground(level);
+      if (this.currentLevel === 6) {
+        this.setupLevel6Cells();
+      } else {
+        this.clearLevel6FaucetVisuals();
+        this.clearLevel6WallVisuals();
+      }
     });
+
+    this.game.events.off('orange-drop-position');
+    this.game.events.on('orange-drop-position', (dropData) => {
+      if (!dropData) return;
+      if (this.currentLevel === 6) {
+        if (this.incomingOrangeDrops) {
+          this.incomingOrangeDrops.set(dropData.id, {
+            normX: dropData.normX,
+            normY: dropData.normY,
+            lastSeen: this.time.now
+          });
+        }
+        this.handleOrangeDropCollision(dropData);
+      }
+    });
+    this.game.events.off('orange-drop-removed');
+    this.game.events.on('orange-drop-removed', ({ id }) => {
+      if (this.incomingOrangeDrops && id) {
+        this.incomingOrangeDrops.delete(id);
+      }
+    });
+
+    if (this.currentLevel === 6) {
+      this.setupLevel6Cells();
+    }
+  }
+
+  createLevel6WallVisuals() {
+  this.clearLevel6WallVisuals();
+
+  const halfWidth = this.scale.width / 2;
+  const height = this.scale.height;
+  const thickness = 10;
+
+  const topY = 155;
+  const leftX = 32;
+  const rightX = halfWidth - 32;
+  const lowerSideY = height * 0.68;
+
+  const topWidth = Math.max(20, (rightX - leftX) + thickness);
+  const sideHeight = Math.max(20, (lowerSideY + 22) - topY);
+  const sideCenterY = topY + sideHeight / 2;
+
+  const wallSpecs = [
+    {
+      x: (leftX + rightX) / 2,
+      y: topY,
+      w: topWidth,
+      h: thickness
+    },
+    {
+      x: leftX,
+      y: sideCenterY,
+      w: thickness,
+      h: sideHeight
+    },
+    {
+      x: rightX,
+      y: sideCenterY,
+      w: thickness,
+      h: sideHeight
+    }
+  ];
+
+  for (const spec of wallSpecs) {
+    const rect = this.add.rectangle(spec.x, spec.y, spec.w, spec.h, 0x64748b, 0.85)
+      .setStrokeStyle(1, 0xcbd5e1)
+      .setDepth(12);
+    this.level6WallVisuals.push(rect);
+  }
+}
+
+clearLevel6WallVisuals() {
+  if (!Array.isArray(this.level6WallVisuals)) {
+    this.level6WallVisuals = [];
+    return;
+  }
+  for (const rect of this.level6WallVisuals) {
+    if (rect && rect.destroy) {
+      rect.destroy();
+    }
+  }
+  this.level6WallVisuals = [];
+}
+
+  createLevel6FaucetVisuals() {
+    this.clearLevel6FaucetVisuals();
+
+    const halfWidth = this.scale.width / 2;
+    const height = this.scale.height;
+
+    const specs = [
+      { x: halfWidth * 0.28, y: 155, angle: Math.PI / 2 },
+      { x: halfWidth * 0.72, y: 155, angle: Math.PI / 2 },
+      { x: 32, y: height * 0.38, angle: 0 },
+      { x: 32, y: height * 0.68, angle: 0 },
+      { x: halfWidth - 32, y: height * 0.38, angle: 0 },
+      { x: halfWidth - 32, y: height * 0.68, angle: 0 }
+    ];
+
+    for (const s of specs) {
+      const box = this.add.rectangle(s.x, s.y, 34, 24, 0x475569)
+        .setStrokeStyle(2, 0xfbbf24)
+        .setRotation(s.angle)
+        .setDepth(20);
+
+      this.level6FaucetVisuals.push(box);
+    }
+  }
+
+  clearLevel6FaucetVisuals() {
+    if (!Array.isArray(this.level6FaucetVisuals)) {
+      this.level6FaucetVisuals = [];
+      return;
+    }
+
+    for (const box of this.level6FaucetVisuals) {
+      if (box && box.destroy) {
+        box.destroy();
+      }
+    }
+    this.level6FaucetVisuals = [];
   }
 
   applyOrganBackground(levelNumber = 1) {
@@ -173,6 +306,120 @@ export class sperm extends Phaser.Scene {
     this.updateCellCount();
   }
 
+  setupLevel6Cells() {
+    this.createLevel6FaucetVisuals();
+    this.createLevel6WallVisuals();
+    // 2 grupos compactos en la zona inferior para que tengan vecinos y se expandan
+    this.spawnCellClusterBottom(Math.floor(this.cols * 0.25), this.rows - 3);
+    this.spawnCellClusterBottom(Math.floor(this.cols * 0.65), this.rows - 3);
+    this.updateCellCount();
+
+    if (this.level6SpawnEvent) {
+      this.level6SpawnEvent.remove();
+    }
+
+    this.level6SpawnEvent = this.time.addEvent({
+      delay: 1100,
+      callback: () => {
+        if (this.currentLevel === 6) {
+          const baseCol = Phaser.Math.Between(2, Math.max(2, this.cols - 5));
+          const baseRow = Math.max(1, this.rows - 3);
+          this.spawnCellClusterBottom(baseCol, baseRow);
+          this.updateCellCount();
+        }
+      },
+      loop: true
+    });
+  }
+
+  spawnCellClusterBottom(startCol, startRow) {
+    if (!this.cols || !this.rows || !this.grid) return;
+
+    // Bloque 3x2 de células juntas para sobrevivir y expandirse en el Juego de la Vida
+    const cluster = [
+      [1, 1, 1],
+      [1, 1, 1]
+    ];
+
+    for (let dr = 0; dr < cluster.length; dr++) {
+      for (let dc = 0; dc < cluster[dr].length; dc++) {
+        if (cluster[dr][dc] !== 1) continue;
+        const c = Phaser.Math.Clamp(startCol + dc, 0, this.cols - 1);
+        const r = Phaser.Math.Clamp(startRow + dr, 0, this.rows - 1);
+        this.grid[c][r] = 1;
+      }
+    }
+  }
+
+  spawnBottomCells(amount = 2) {
+    if (!this.cols || !this.rows || !this.grid) return;
+
+    const minRow = Math.max(0, this.rows - 4);
+    const maxRow = Math.max(0, this.rows - 1);
+
+    let spawned = 0;
+    let attempts = 0;
+
+    while (spawned < amount && attempts < 40) {
+      attempts++;
+      const c = Phaser.Math.Between(1, Math.max(1, this.cols - 2));
+      const r = Phaser.Math.Between(minRow, maxRow);
+
+      if (this.grid[c][r] === 0) {
+        this.grid[c][r] = 1;
+        spawned++;
+      }
+    }
+
+    this.updateCellCount();
+  }
+
+  ensureMinimumCellsLevel6() {
+    if (this.currentLevel !== 6) return;
+    if (this.cellCount <= 0) {
+      const midCol = Math.max(1, Math.floor(this.cols / 2) - 1);
+      const bottomRow = Math.max(1, this.rows - 3);
+      this.spawnCellClusterBottom(midCol, bottomRow);
+      this.updateCellCount();
+    }
+  }
+
+  handleOrangeDropCollision(dropData) {
+    if (!dropData || !this.grid || !this.cols || !this.rows) return;
+
+    const col = Phaser.Math.Clamp(
+      Math.floor((dropData.normX ?? 0.5) * this.cols),
+      0,
+      this.cols - 1
+    );
+    const row = Phaser.Math.Clamp(
+      Math.floor((dropData.normY ?? 0.5) * this.rows),
+      0,
+      this.rows - 1
+    );
+
+    let hitCell = false;
+
+    for (let dc = -1; dc <= 1 && !hitCell; dc++) {
+      for (let dr = -1; dr <= 1 && !hitCell; dr++) {
+        const c = col + dc;
+        const r = row + dr;
+        if (c >= 0 && c < this.cols && r >= 0 && r < this.rows) {
+          if (this.grid[c][r] === 1) {
+            this.grid[c][r] = 0;
+            hitCell = true;
+          }
+        }
+      }
+    }
+
+    if (hitCell) {
+      this.updateCellCount();
+      this.ensureMinimumCellsLevel6();
+      this.game.events.emit('orange-drop-consumed', { id: dropData.id });
+    }
+  }
+
   countNeighbors(grid, c, r) {
     let sum = 0;
     for (let i = -1; i <= 1; i++) {
@@ -232,6 +479,7 @@ export class sperm extends Phaser.Scene {
         this.countText.setText(`Células Vivas: ${this.cellCount}`);
       }
     }
+    this.ensureMinimumCellsLevel6();
   }
 
   updateCellCount() {
@@ -247,30 +495,71 @@ export class sperm extends Phaser.Scene {
     }
   }
 
+  clearLevel6FaucetVisuals() {
+    if (!Array.isArray(this.level6FaucetVisuals)) {
+      this.level6FaucetVisuals = [];
+      return;
+    }
+
+    for (const box of this.level6FaucetVisuals) {
+      if (box && box.destroy) {
+        box.destroy();
+      }
+    }
+    this.level6FaucetVisuals = [];
+  }
+
   shutdown() {
     this.bgOrgan = null;
     this.countText = null;
+    this.clearLevel6FaucetVisuals();
+    this.clearLevel6WallVisuals();
+
+    if (this.level6SpawnEvent) {
+      this.level6SpawnEvent.remove();
+      this.level6SpawnEvent = null;
+    }
+
     if (this.game && this.game.events) {
       this.game.events.off('sperm-level-sync');
       this.game.events.off('liquid-hit-bottom');
+      this.game.events.off('orange-drop-position');
+      this.game.events.off('orange-drop-removed');
     }
   }
 
   drawGrid() {
+    if (!this.graphics || !this.graphics.scene) return;
     this.graphics.clear();
 
     const radius = this.gridSize / 2;
+    this.graphics.fillStyle(0x00ff66, 1);
 
     for (let c = 0; c < this.cols; c++) {
       for (let r = 0; r < this.rows; r++) {
         if (this.grid[c][r] === 1) {
-          this.graphics.fillStyle(0x00ff66, 1);
-
           const centerX = c * this.gridSize + radius;
           const centerY = r * this.gridSize + radius;
 
           this.graphics.fillCircle(centerX, centerY, radius - 1);
         }
+      }
+    }
+
+    if (this.currentLevel === 6 && this.incomingOrangeDrops) {
+      const halfWidth = this.scale.width / 2;
+      const height = this.scale.height;
+      const now = this.time ? this.time.now : 0;
+
+      this.graphics.fillStyle(0xff7a00, 1);
+      for (const [id, info] of this.incomingOrangeDrops.entries()) {
+        if (!info || now - info.lastSeen > 120) {
+          this.incomingOrangeDrops.delete(id);
+          continue;
+        }
+        const px = Phaser.Math.Clamp((info.normX ?? 0.5) * halfWidth, 0, halfWidth);
+        const py = Phaser.Math.Clamp((info.normY ?? 0.5) * height, 0, height);
+        this.graphics.fillCircle(px, py, 4);
       }
     }
   }

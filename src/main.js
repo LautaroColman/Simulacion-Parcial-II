@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import './style.css'; // Asegúrate de que coincida con el nombre de tu archivo CSS
+import './style.css';
 import { liquid } from './scenes/liquid.js';
 import { sperm } from './scenes/sperm.js';
 
@@ -24,7 +24,7 @@ class MainController extends Phaser.Scene {
     this.load.image('awin', `${import.meta.env.BASE_URL}assets/awin.png`);
     this.load.image('menu_center', `${import.meta.env.BASE_URL}assets/menu.png`);
 
-    for (let i = 1; i <= 5; i++) {
+    for (let i = 1; i <= 6; i++) {
       this.load.image(`win${i}`, `${import.meta.env.BASE_URL}assets/win${i}.png`);
       this.load.image(`lose${i}`, `${import.meta.env.BASE_URL}assets/lose${i}.png`);
       this.load.image(`awin${i}`, `${import.meta.env.BASE_URL}assets/awin${i}.png`);
@@ -32,7 +32,6 @@ class MainController extends Phaser.Scene {
   }
 
   create() {
-    // Textura de respaldo por si aún no creaste assets/menu.png
     if (!this.textures.exists('menu_center')) {
       const g = this.add.graphics();
       g.fillStyle(0x16213e, 1);
@@ -44,13 +43,13 @@ class MainController extends Phaser.Scene {
       g.generateTexture('menu_center', 220, 150);
       g.destroy();
     }
+
     this.input.keyboard.on('keydown-M', () => {
       if (!this.isInMenu) {
         this.returnToMenu();
       }
     });
 
-    // Posición dinámica del temporizador (oculto hasta iniciar partida)
     this.timerText = this.add.text(this.scale.width * 0.4, 15, 'Tiempo: 30s', {
       fontSize: '22px',
       color: '#ffffff',
@@ -66,11 +65,13 @@ class MainController extends Phaser.Scene {
     });
 
     const levelKeys = [
-      { key: 'keydown-ONE', code: Phaser.Input.Keyboard.KeyCodes.ONE, level: 1 },
-      { key: 'keydown-TWO', code: Phaser.Input.Keyboard.KeyCodes.TWO, level: 2 },
-      { key: 'keydown-THREE', code: Phaser.Input.Keyboard.KeyCodes.THREE, level: 3 },
-      { key: 'keydown-FOUR', code: Phaser.Input.Keyboard.KeyCodes.FOUR, level: 4 },
-      { key: 'keydown-FIVE', code: Phaser.Input.Keyboard.KeyCodes.FIVE, level: 5 }
+      { key: 'keydown-ONE', codes: [Phaser.Input.Keyboard.KeyCodes.ONE, Phaser.Input.Keyboard.KeyCodes.NUMPAD_ONE], level: 1 },
+      { key: 'keydown-TWO', codes: [Phaser.Input.Keyboard.KeyCodes.TWO, Phaser.Input.Keyboard.KeyCodes.NUMPAD_TWO], level: 2 },
+      { key: 'keydown-THREE', codes: [Phaser.Input.Keyboard.KeyCodes.THREE, Phaser.Input.Keyboard.KeyCodes.NUMPAD_THREE], level: 3 },
+      { key: 'keydown-FOUR', codes: [Phaser.Input.Keyboard.KeyCodes.FOUR, Phaser.Input.Keyboard.KeyCodes.NUMPAD_FOUR], level: 4 },
+      { key: 'keydown-FIVE', codes: [Phaser.Input.Keyboard.KeyCodes.FIVE, Phaser.Input.Keyboard.KeyCodes.NUMPAD_FIVE], level: 5 },
+      { key: 'keydown-SIX', codes: [Phaser.Input.Keyboard.KeyCodes.SIX, Phaser.Input.Keyboard.KeyCodes.NUMPAD_SIX], level: 6 }
+      
     ];
 
     for (const item of levelKeys) {
@@ -78,11 +79,15 @@ class MainController extends Phaser.Scene {
         console.log('[MainController] tecla nivel:', item.level, 'isInMenu:', this.isInMenu);
         if (this.isInMenu) {
           this.startGameFromMenu(item.level);
+        } else if (!this.isGameOver) {
+          this.setupGameScenes(item.level);
         }
       };
 
       this.input.keyboard.on(item.key, triggerLevel);
-      this.input.keyboard.on(`keydown-${item.code}`, triggerLevel);
+      for (const code of item.codes) {
+        this.input.keyboard.on(`keydown-${code}`, triggerLevel);
+      }
     }
 
     this.game.events.off('level-timer-config');
@@ -91,7 +96,6 @@ class MainController extends Phaser.Scene {
       this.applyLevelTimer(seconds);
     });
 
-    // ÚNICO listener de 'level-changed' dentro de create()
     this.game.events.off('level-changed');
     this.game.events.on('level-changed', (payload = {}) => {
       if (this.isGameOver || this.isInMenu) return;
@@ -149,7 +153,7 @@ class MainController extends Phaser.Scene {
       }
     ).setOrigin(0.5);
 
-    const subHintText = this.add.text(w / 2, h * 0.83, '[1]  [2]  [3]  [4]  [5]', {
+    const subHintText = this.add.text(w / 2, h * 0.83, '[1]  [2]  [3]  [4]  [5]  [6]', {
       fontSize: '18px',
       color: '#38bdf8',
       fontFamily: 'Courier New'
@@ -218,8 +222,6 @@ class MainController extends Phaser.Scene {
   }
 
   getCurrentScore() {
-    // Si actualizas this.score por evento en MainController, úsalo;
-    // si no, lee el contador de tu escena (ajusta el nombre de la propiedad si usas otro).
     const spermScene = this.scene.get('sperm');
     return typeof this.score === 'number'
       ? this.score
@@ -229,7 +231,7 @@ class MainController extends Phaser.Scene {
   update() {
     if (this.isGameOver || this.isInMenu) return;
 
-    if (this.getCellCount() >= 80) {
+    if (this.selectedLevel !== 6 && this.getCellCount() >= 80) {
       this.absoluteGameWon();
     }
   }
@@ -246,10 +248,21 @@ class MainController extends Phaser.Scene {
 
     if (this.timeLeft <= 0) {
       const cells = this.getCellCount();
-      if (cells >= 50) {
-        this.gameWon();
+
+      if (this.selectedLevel === 6) {
+        if (cells >= 60) {
+          this.gameLost();
+        } else if (cells <= 19) {
+          this.absoluteGameWon();
+        } else {
+          this.gameWon();
+        }
       } else {
-        this.gameLost();
+        if (cells >= 50) {
+          this.gameWon();
+        } else {
+          this.gameLost();
+        }
       }
     }
   }
